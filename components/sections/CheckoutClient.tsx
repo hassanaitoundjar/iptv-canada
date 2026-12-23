@@ -2,32 +2,14 @@
 
 import { useSearchParams } from "next/navigation";
 import { useState, Suspense } from "react";
-import Link from "next/link";
-import { CheckCircle2, MessageCircle, ShieldCheck, Zap, ArrowRight, Lock } from "lucide-react";
-import { pricingData } from "@/constants/pricing";
+import { CheckCircle2, ShieldCheck, Zap, Lock } from "lucide-react";
+import { OrderSummary } from "@/components/sections/OrderSummary";
 import { siteConfig } from "@/config/site";
-
-interface PricingPlan {
-  duration: string;
-  price: string;
-  features: string[];
-}
+import { sanitize, getValidatedPlan } from "@/lib/checkout";
 
 function CheckoutContent() {
   const searchParams = useSearchParams();
-
-  // ── Whitelist URL params against known-good values ────────────────────────
-  // Prevents URL injection: /checkout?plan=<script>alert(1)</script>
-  const VALID_DEVICES = Object.keys(pricingData) as string[];
-  const VALID_PLANS = Array.from(
-    new Set(Object.values(pricingData).flat().map((p) => p.duration))
-  );
-
-  const rawPlan = searchParams.get("plan") ?? "12 Month";
-  const rawDevices = searchParams.get("devices") ?? "1 Device";
-
-  const planName = VALID_PLANS.includes(rawPlan) ? rawPlan : "12 Month";
-  const devicesName = VALID_DEVICES.includes(rawDevices) ? rawDevices : "1 Device";
+  const { planName, devicesName, selectedPlan } = getValidatedPlan(searchParams);
 
   const [formData, setFormData] = useState({
     name: "",
@@ -37,34 +19,26 @@ function CheckoutContent() {
 
   const [errors, setErrors] = useState<{ name?: string; email?: string; whatsapp?: string }>({});
 
-  // ── Sanitize plain text — strip tags ────────────────────────────────────
-  const sanitize = (v: string) => v.replace(/<[^>]*>/g, "").trim();
-
-  // Find the selected plan details
-  const pricingMap = pricingData as Record<string, PricingPlan[]>;
-  const selectedDevicesData = pricingMap[devicesName] || pricingMap["1 Device"];
-  const selectedPlan = selectedDevicesData.find((p) => p.duration === planName) || selectedDevicesData[0];
-
   const handleWhatsAppRedirect = (e: React.FormEvent) => {
     e.preventDefault();
 
     const name = sanitize(formData.name);
     const email = sanitize(formData.email);
-    const whatsapp = sanitize(formData.whatsapp);
+    const phone = sanitize(formData.whatsapp);
 
-    // ── Validate ────────────────────────────────────────────────────────────
     const errs: typeof errors = {};
     if (name.length < 2) errs.name = "Please enter your full name.";
     if (!/^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/.test(email)) errs.email = "Please enter a valid email.";
-    if (whatsapp.length < 7) errs.whatsapp = "Please enter a valid phone number.";
+    if (phone.length < 7) errs.whatsapp = "Please enter a valid phone number.";
 
-    if (Object.keys(errs).length > 0) { setErrors(errs); return; }
+    if (Object.keys(errs).length > 0) {
+      setErrors(errs);
+      return;
+    }
     setErrors({});
 
-    const message = `Hello IPTV Canada! 🇨🇦\n\nI would like to subscribe to the following plan:\n\n- Plan: ${planName}\n- Connection: ${devicesName}\n- Price: $${selectedPlan.price} CA\n\nMy Details:\n- Name: ${name}\n- Email: ${email}\n- WhatsApp: ${whatsapp}\n\nPlease provide payment instructions.`;
-
-    const encodedMessage = encodeURIComponent(message);
-    const whatsappUrl = `https://wa.me/${siteConfig.whatsapp.replace(/\D/g, "")}?text=${encodedMessage}`;
+    const msg = `Hello IPTV Canada! 🇨🇦\n\nI would like to subscribe to the following plan:\n\n- Plan: ${planName}\n- Connection: ${devicesName}\n- Price: $${selectedPlan.price} CA\n\nMy Details:\n- Name: ${name}\n- Email: ${email}\n- WhatsApp: ${phone}\n\nPlease provide payment instructions.`;
+    const whatsappUrl = `https://wa.me/${siteConfig.whatsapp.replace(/\D/g, "")}?text=${encodeURIComponent(msg)}`;
 
     window.open(whatsappUrl, "_blank", "noopener,noreferrer");
   };
@@ -73,7 +47,7 @@ function CheckoutContent() {
     <div className="grid lg:grid-cols-12 gap-12 items-start">
       {/* Left Column: Form */}
       <div className="lg:col-span-7">
-        <div className="bg-white border border-slate-100 rounded-[32px] p-8 sm:p-12 shadow-xl shadow-slate-200/50">
+        <div className="bg-white border border-slate-100 rounded-4xl p-8 sm:p-12 shadow-xl shadow-slate-200/50">
           <div className="flex items-center gap-3 mb-8">
             <div className="w-10 h-10 rounded-2xl bg-brand-blue/10 flex items-center justify-center text-brand-blue">
               <Lock size={20} />
@@ -169,55 +143,11 @@ function CheckoutContent() {
       </div>
 
       {/* Right Column: Order Summary */}
-      <div className="lg:col-span-5">
-        <div className="bg-brand-dark rounded-[32px] p-8 sm:p-10 text-white sticky top-32 overflow-hidden border border-white/5 shadow-2xl">
-          {/* Background Glow */}
-          <div className="absolute top-0 right-0 w-32 h-32 bg-brand-blue/10 blur-3xl rounded-full" />
-
-          <h3 className="text-xl font-black tracking-tight mb-8">Order Summary</h3>
-
-          <div className="space-y-6">
-            <div className="flex justify-between items-start pb-6 border-b border-white/10">
-              <div>
-                <p className="text-brand-blue text-[10px] font-black uppercase tracking-[2px] mb-1">Subscription Plan</p>
-                <p className="text-xl font-black">{planName} Premium</p>
-                <p className="text-slate-400 text-sm font-semibold mt-1">{devicesName} Connection</p>
-              </div>
-              <p className="text-2xl font-black">${selectedPlan.price} <span className="text-xs text-slate-500 uppercase tracking-widest">CA</span></p>
-            </div>
-
-            <div className="space-y-4 py-2">
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-slate-400 font-semibold">Subtotal</span>
-                <span className="font-black">${selectedPlan.price}.00</span>
-              </div>
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-slate-400 font-semibold">Setup Fee</span>
-                <span className="text-brand-blue font-black uppercase tracking-widest text-[10px]">Free</span>
-              </div>
-            </div>
-
-            <div className="pt-6 border-t border-white/20 flex items-center justify-between">
-              <span className="text-lg font-black">Total Due Today</span>
-              <span className="text-3xl font-black text-brand-blue">${selectedPlan.price}.00</span>
-            </div>
-          </div>
-
-          {/* Features List */}
-          <div className="mt-10 space-y-3">
-            {["25,000+ Live Channels", "120,000+ VODs (4K Quality)", "EPG & Catch-up Included", "No Contracts / Cancel Anytime"].map((feat, i) => (
-              <div key={i} className="flex items-center gap-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                <div className="w-1.5 h-1.5 rounded-full bg-brand-blue" />
-                {feat}
-              </div>
-            ))}
-          </div>
-
-          <Link href="/pricing" className="mt-10 flex items-center justify-center gap-2 text-slate-500 hover:text-white transition-colors text-xs font-black uppercase tracking-widest">
-            <ArrowRight size={14} className="rotate-180" /> Change Plan
-          </Link>
-        </div>
-      </div>
+      <OrderSummary
+        planName={planName}
+        devicesName={devicesName}
+        price={selectedPlan.price}
+      />
     </div>
   );
 }
